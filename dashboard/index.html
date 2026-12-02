@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AirLLM Dashboard</title>
+<style>
+  :root {
+    --bg:#f6f7f9; --panel:#fff; --ink:#1b1f24; --mute:#667085; --line:#e3e6ea;
+    --accent:#2f6fed; --ok:#18915b; --warn:#c77d0a; --bad:#d23b3b; --track:#e9ecf0; --code:#0f1722; --codeink:#c9d4e3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0f1318; --panel:#171c23; --ink:#e6e9ee; --mute:#8b95a5; --line:#262d37; --accent:#5b8dff; --ok:#3ac48a; --warn:#e0a03a; --bad:#ef6a6a; --track:#232a34; --code:#0b0f14; --codeink:#b9c4d4; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif; }
+  header { display:flex; align-items:center; gap:12px; padding:12px 20px; border-bottom:1px solid var(--line); background:var(--panel); }
+  header h1 { font-size:16px; margin:0; font-weight:650; }
+  .badge { padding:2px 10px; border-radius:99px; font-size:12px; font-weight:600; background:var(--track); color:var(--mute); }
+  .badge.ready { background:color-mix(in srgb,var(--ok) 18%,transparent); color:var(--ok); }
+  .badge.loading,.badge.generating,.badge.job { background:color-mix(in srgb,var(--warn) 20%,transparent); color:var(--warn); }
+  .badge.error { background:color-mix(in srgb,var(--bad) 18%,transparent); color:var(--bad); }
+  main { display:grid; grid-template-columns:minmax(320px,430px) 1fr; gap:16px; padding:16px 20px; max-width:1500px; margin:0 auto; }
+  @media (max-width:900px){ main{ grid-template-columns:1fr; } }
+  .col { display:flex; flex-direction:column; gap:16px; min-width:0; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .card h2 { margin:0 0 10px; font-size:12px; letter-spacing:.06em; text-transform:uppercase; color:var(--mute); font-weight:650; }
+  label { display:block; font-size:12px; color:var(--mute); margin:8px 0 3px; }
+  input,select,textarea,button { font:inherit; color:inherit; }
+  input[type=text],input[type=number],select,textarea { width:100%; padding:7px 9px; background:var(--bg); border:1px solid var(--line); border-radius:7px; }
+  textarea { resize:vertical; }
+  .row { display:flex; gap:8px; align-items:flex-end; }
+  .row > * { flex:1; }
+  button { padding:7px 14px; border-radius:7px; border:1px solid var(--line); background:var(--panel); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chip { font-size:12px; padding:3px 9px; border-radius:99px; border:1px solid var(--line); background:var(--bg); cursor:pointer; }
+  .chip.file { cursor:default; display:inline-flex; gap:6px; align-items:center; }
+  .chip.file b { cursor:pointer; color:var(--mute); }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; }
+  .kv span:nth-child(odd){ color:var(--mute); }
+  .kv span:nth-child(even){ text-align:right; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+  .bar { height:8px; background:var(--track); border-radius:99px; overflow:hidden; margin:4px 0 2px; }
+  .bar > i { display:block; height:100%; width:0; background:var(--accent); transition:width .25s; }
+  .bar.ok > i { background:var(--ok); } .bar.warn > i { background:var(--warn); }
+  .barlabel { display:flex; justify-content:space-between; font-size:12px; color:var(--mute); }
+  .big { font-size:26px; font-weight:650; font-variant-numeric:tabular-nums; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:10px; }
+  .stat { background:var(--bg); border-radius:8px; padding:8px 10px; }
+  .stat small { color:var(--mute); display:block; font-size:11px; }
+  .stat b { font-size:16px; font-variant-numeric:tabular-nums; }
+  .layers { display:flex; flex-wrap:wrap; gap:2px; margin-top:8px; }
+  .layers i { width:8px; height:8px; border-radius:2px; background:var(--track); }
+  .layers i.done { background:var(--ok); } .layers i.cur { background:var(--accent); }
+  pre.log { margin:0; background:var(--code); color:var(--codeink); padding:10px; border-radius:8px; font:11.5px/1.4 ui-monospace,Consolas,monospace; height:170px; overflow:auto; white-space:pre-wrap; word-break:break-all; }
+  .msgs { height:min(56vh,560px); overflow:auto; display:flex; flex-direction:column; gap:10px; padding-right:4px; }
+  .msg { padding:9px 12px; border-radius:10px; white-space:pre-wrap; overflow-wrap:anywhere; max-width:92%; }
+  .msg.user { align-self:flex-end; background:color-mix(in srgb,var(--accent) 16%,var(--panel)); border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line)); }
+  .msg.assistant { align-self:flex-start; background:var(--bg); border:1px solid var(--line); }
+  .msg small { display:block; color:var(--mute); font-size:11px; margin-top:4px; }
+  .empty { color:var(--mute); text-align:center; margin:auto; }
+  .drop { border:1.5px dashed var(--line); border-radius:8px; padding:8px 12px; color:var(--mute); font-size:12px; text-align:center; cursor:pointer; }
+  .drop.over { border-color:var(--accent); color:var(--accent); }
+  .note { font-size:12px; color:var(--warn); margin-top:6px; }
+  .err { font-size:12px; color:var(--bad); margin-top:6px; overflow-wrap:anywhere; }
+.tabs { display:flex; gap:6px; }
+  .tab { border-radius:99px; padding:5px 14px; }
+  .tab.on { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  .step { display:flex; align-items:center; gap:8px; }
+  .step b { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; background:var(--accent); color:#fff; font-size:12px; }
+  .pmsgs { max-height:300px; min-height:80px; overflow:auto; display:flex; flex-direction:column; gap:8px; }
+  pre.tail { margin:0; background:var(--code); color:var(--codeink); padding:10px; border-radius:8px; font:12px/1.45 ui-monospace,Consolas,monospace; max-height:240px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
+  table.jobs { width:100%; border-collapse:collapse; font-size:13px; }
+  table.jobs td { padding:5px 6px; border-top:1px solid var(--line); }
+  a.btn { display:inline-block; padding:5px 10px; border:1px solid var(--line); border-radius:7px; color:inherit; text-decoration:none; font-size:13px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AirLLM Dashboard</h1>
+  <span id="badge" class="badge">idle</span>
+  <span id="headmodel" style="color:var(--mute)"></span>
+</header>
+
+<main>
+  <div class="col">
+    <section class="card">
+      <h2>Model</h2>
+      <label for="mid">Hugging Face model id or local folder</label>
+      <input id="mid" type="text" placeholder="Qwen/Qwen2.5-7B-Instruct" spellcheck="false">
+      <div class="chips" id="suggest"></div>
+      <div class="row">
+        <div><label for="comp">Compression</label>
+          <select id="comp"><option value="none">none (fp16)</option><option value="4bit">4bit</option><option value="8bit">8bit</option></select></div>
+        <div><label for="ctx">Context (tokens)</label><input id="ctx" type="number" value="1024" min="256" step="256"></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="loadBtn" class="primary">Load model</button>
+        <button id="cancelBtn" disabled>Cancel loading</button>
+        <button id="unloadBtn">Unload</button>
+      </div>
+      <div id="phase" class="note" style="color:var(--mute)"></div>
+      <div id="cleanBox" hidden class="row" style="margin-top:8px"><button id="cleanBtn">Delete partial download (<span id="cleanSize"></span>)</button></div>
+      <div id="err" class="err"></div>
+      <div id="serr" class="err"></div>
+    </section>
+
+    <section class="card">
+      <h2>Layer streaming</h2>
+      <div class="barlabel"><span id="layerText">no model loaded</span><span id="layerPct"></span></div>
+      <div class="bar"><i id="layerBar"></i></div>
+      <div class="layers" id="layerGrid"></div>
+      <div class="stats">
+        <div class="stat"><small>Tokens</small><b id="sTok">0</b></div>
+        <div class="stat"><small>Tokens / sec</small><b id="sTps">0</b></div>
+        <div class="stat"><small>Sec / token</small><b id="sSpt">–</b></div>
+        <div class="stat"><small>Sec / layer</small><b id="sSpl">–</b></div>
+        <div class="stat"><small>Elapsed</small><b id="sEl">–</b></div>
+        <div class="stat"><small>Load time</small><b id="sLoad">–</b></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>System</h2>
+      <div class="kv">
+        <span>GPU</span><span id="gpu">–</span>
+        <span>Device</span><span id="dev">–</span>
+        <span>Compression</span><span id="cmp">–</span>
+        <span>Torch</span><span id="tv">–</span>
+      </div>
+      <div class="barlabel" style="margin-top:10px"><span>VRAM</span><span id="vramT"></span></div><div class="bar" id="vramB"><i></i></div>
+      <div class="barlabel"><span>RAM</span><span id="ramT"></span></div><div class="bar" id="ramB"><i></i></div>
+      <div class="barlabel"><span>Free disk (this drive)</span><span id="diskT"></span></div>
+      <div id="dlBox" style="display:none">
+        <div class="barlabel" style="margin-top:6px"><span>Downloaded so far</span><span id="dlT"></span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Console</h2>
+      <pre class="log" id="log"></pre>
+    </section>
+  </div>
+
+  <div class="col">
+    <div class="tabs"><button class="tab on" id="tbProj">Planner chat → worker → review</button><button class="tab" id="tbChat">Direct chat with AirLLM</button></div>
+    <div id="tabChat" class="col" hidden>
+    <section class="card" style="display:flex;flex-direction:column;gap:10px">
+      <h2 style="margin:0">Direct chat with the loaded AirLLM model</h2>
+      <div class="msgs" id="msgs"><div class="empty">Load a model, then ask something.<br>Each token streams every layer from disk, so replies are slow by design.</div></div>
+      <div id="fileNote" class="note"></div>
+      <div id="files" class="chips" style="margin:0"></div>
+      <div class="drop" id="drop">Drop files here or click to attach (txt, md, csv, json, py, pdf, docx)</div>
+      <input id="fileIn" type="file" multiple hidden>
+      <textarea id="prompt" rows="3" placeholder="Message (Ctrl+Enter to send)"></textarea>
+      <div class="row">
+        <div><label for="maxnew">Max new tokens</label><input id="maxnew" type="number" value="128" min="1" max="1024"></div>
+        <div><label for="temp">Temperature (0 = greedy)</label><input id="temp" type="number" value="0" min="0" max="2" step="0.1"></div>
+      </div>
+      <div class="row">
+        <button id="sendBtn" class="primary">Send</button>
+        <button id="stopBtn" disabled>Stop</button>
+        <button id="clearBtn">Clear chat</button>
+      </div>
+      <div class="row">
+        <button id="dlChat">Download chat (.md)</button>
+        <button id="dlLast">Download last answer (.txt)</button>
+      </div>
+    </section>
+    </div>
+    <div id="tabProject" class="col">
+      <section class="card">
+        <h2 class="step"><b>1</b> Planner · local Ollama</h2>
+        <div class="row">
+          <div><label for="pHost">Ollama address</label><input id="pHost" type="text" value="http://127.0.0.1:11434"></div>
+          <div><label for="pModel">Planner model</label><select id="pModel"></select></div>
+          <div style="flex:0"><button id="pRefresh">Refresh</button></div>
+        </div>
+        <div id="pErr" class="err"></div>
+        <div class="pmsgs" id="pMsgs" style="margin-top:10px"><div class="empty">Describe the project in your own words. The planner will interview you, and you can paste examples of what good output looks like.</div></div>
+        <textarea id="pIn" rows="3" placeholder="Describe what you want built… (Ctrl+Enter to send)" style="margin-top:10px"></textarea>
+        <div class="row" style="margin-top:8px">
+          <button id="pSend" class="primary">Send to planner</button>
+          <button id="pFinal">Finalize brief →</button>
+          <button id="pReset">Reset</button>
+        </div>
+        <div id="pBusy" class="note"></div>
+      </section>
+
+      <section class="card">
+        <h2 class="step"><b>2</b> Brief for the worker (editable)</h2>
+        <label for="jTitle">Title</label><input id="jTitle" type="text">
+        <label for="jSys">System prompt</label><textarea id="jSys" rows="3"></textarea>
+        <label for="jTask">Task prompt</label><textarea id="jTask" rows="6"></textarea>
+        <label for="jEx">Examples (JSON list of {"input","output"}; the worker imitates these)</label><textarea id="jEx" rows="4" spellcheck="false">[]</textarea>
+        <label for="jChk">Review checklist (one per line)</label><textarea id="jChk" rows="4"></textarea>
+        <div class="row">
+          <div><label for="jTarget">Target tokens</label><input id="jTarget" type="number" value="1500" min="50"></div>
+          <div><label for="jChunk">Tokens per checkpoint</label><input id="jChunk" type="number" value="256" min="16" max="1024"></div>
+          <div><label for="jTemp">Temperature</label><input id="jTemp" type="number" value="0" min="0" max="2" step="0.1"></div>
+          <div><label for="jHours">Max hours</label><input id="jHours" type="number" value="9" min="0.1" step="0.5"></div>
+        </div>
+        <div class="row" style="margin-top:10px"><button id="jStart" class="primary">Start worker job (uses the loaded AirLLM model)</button></div>
+        <div id="jErr" class="err"></div>
+        <div class="note">Needs a model loaded with context 2048+ (4096 recommended). The planner is unloaded from the GPU when the job starts.</div>
+      </section>
+
+      <section class="card">
+        <h2 class="step"><b>3</b> Worker job</h2>
+        <div id="jNone" class="empty" style="padding:8px">No job yet.</div>
+        <div id="jBox" hidden>
+          <div class="barlabel"><span id="jName"></span><span id="jStatus"></span></div>
+          <div class="bar"><i id="jBar"></i></div>
+          <div class="stats">
+            <div class="stat"><small>Tokens</small><b id="jTok">0</b></div>
+            <div class="stat"><small>Elapsed</small><b id="jEl">–</b></div>
+            <div class="stat"><small>ETA</small><b id="jEta">–</b></div>
+            <div class="stat"><small>Tokens / min</small><b id="jRate">–</b></div>
+            <div class="stat"><small>Checkpoints</small><b id="jChunks">0</b></div>
+            <div class="stat"><small>Time limit</small><b id="jLimit">–</b></div>
+          </div>
+          <pre class="tail" id="jTail" style="margin-top:10px"></pre>
+          <div id="jJErr" class="err"></div>
+          <div class="row" style="margin-top:10px">
+            <button id="jStop">Stop (keeps progress)</button>
+            <button id="jReview">Review with planner</button>
+            <a class="btn" id="jDlOut" hidden>Download output</a>
+            <a class="btn" id="jDlRev" hidden>Download review</a>
+          </div>
+        </div>
+        <h2 style="margin:16px 0 6px">All jobs</h2>
+        <table class="jobs"><tbody id="jobsBody"></tbody></table>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const SUGGEST = ["Qwen/Qwen2.5-7B-Instruct","Qwen/Qwen2.5-14B-Instruct","meta-llama/Llama-3.1-8B-Instruct","mistralai/Mistral-7B-Instruct-v0.3"];
+let attached = new Set(), lastHistLen = -1, lastPartial = null, state = "idle";
+
+SUGGEST.forEach(m => { const c = document.createElement("span"); c.className="chip"; c.textContent=m; c.onclick=()=>$("mid").value=m; $("suggest").appendChild(c); });
+
+const gb = b => (b/1073741824).toFixed(1)+" GB";
+const dur = s => s>=3600 ? (s/3600).toFixed(1)+" h" : s>=60 ? Math.floor(s/60)+"m "+Math.round(s%60)+"s" : s.toFixed(1)+" s";
+async function post(url, body) {
+  const r = await fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body||{})});
+  const j = await r.json().catch(()=>({})); if (!r.ok) throw new Error(j.error || r.statusText); return j;
+}
+
+$("loadBtn").onclick = async () => {
+  $("err").textContent = "";
+  try { await post("/api/load", {model_id:$("mid").value, compression:$("comp").value, max_seq_len:+$("ctx").value}); } catch(e){ $("err").textContent=e.message; }
+};
+$("cancelBtn").onclick = async () => { try { await post("/api/load/cancel"); } catch(e){ $("err").textContent=e.message; } };
+$("cleanBtn").onclick = async () => {
+  if (!confirm("Delete the partially downloaded files for this model from the Hugging Face cache?")) return;
+  try { const r = await post("/api/load/cleanup"); $("err").textContent = "Deleted "+gb(r.freed)+"."; } catch(e){ $("err").textContent=e.message; }
+};
+$("unloadBtn").onclick = async () => { try { await post("/api/unload"); } catch(e){ $("err").textContent=e.message; } };
+$("sendBtn").onclick = send;
+$("prompt").addEventListener("keydown", e => { if (e.key==="Enter" && (e.ctrlKey||e.metaKey)) send(); });
+$("stopBtn").onclick = () => post("/api/stop");
+$("clearBtn").onclick = async () => { try { await post("/api/clear"); lastHistLen=-1; } catch(e){ $("err").textContent=e.message; } };
+$("dlChat").onclick = () => location.href="/api/download/chat";
+$("dlLast").onclick = () => location.href="/api/download/last";
+
+async function send() {
+  const message = $("prompt").value.trim(); if (!message) return;
+  try {
+    await post("/api/chat", {message, file_ids:[...attached], max_new_tokens:+$("maxnew").value, temperature:+$("temp").value});
+    $("prompt").value=""; attached.clear(); $("err").textContent="";
+  } catch(e) { $("err").textContent = e.message; }
+}
+
+// uploads
+const drop = $("drop");
+drop.onclick = () => $("fileIn").click();
+$("fileIn").onchange = e => upload(e.target.files);
+["dragover","dragenter"].forEach(ev => drop.addEventListener(ev, e=>{e.preventDefault(); drop.classList.add("over");}));
+["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e=>{e.preventDefault(); drop.classList.remove("over");}));
+drop.addEventListener("drop", e => upload(e.dataTransfer.files));
+async function upload(files) {
+  if (!files.length) return;
+  const fd = new FormData(); [...files].forEach(f => fd.append("files", f));
+  const r = await fetch("/api/upload", {method:"POST", body:fd}); const j = await r.json();
+  if (!r.ok) { $("err").textContent = j.error; return; }
+  j.files.forEach(f => attached.add(f.id)); $("fileIn").value="";
+}
+async function removeFile(id) { attached.delete(id); await post("/api/upload/delete", {id}); }
+
+function renderMsgs(history, partial, generating) {
+  const box = $("msgs"); const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 40;
+  box.textContent = "";
+  if (!history.length && !generating) { box.innerHTML = '<div class="empty">Load a model, then ask something.<br>Each token streams every layer from disk, so replies are slow by design.</div>'; return; }
+  const add = (role, text, files) => {
+    const d = document.createElement("div"); d.className = "msg "+role; d.textContent = text;
+    if (files && files.length) { const s=document.createElement("small"); s.textContent="Attached: "+files.join(", "); d.appendChild(s); }
+    box.appendChild(d);
+  };
+  history.forEach(h => add(h.role, h.content, h.files));
+  if (generating) add("assistant", partial || "…", []);
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+function render(s) {
+  state = s.state;
+  const b = $("badge"); b.textContent = s.state; b.className = "badge "+s.state;
+  $("headmodel").textContent = s.model_id || "";
+  const busy = s.state==="loading" || s.state==="generating" || s.state==="job";
+  const isGen = s.state==="generating" || s.state==="job";
+  $("loadBtn").disabled = busy; $("cancelBtn").disabled = s.state!=="loading"; $("unloadBtn").disabled = busy || s.state==="idle";
+  $("sendBtn").disabled = s.state!=="ready"; $("stopBtn").disabled = s.state!=="generating";
+  $("serr").textContent = s.error || "";
+
+  $("phase").textContent = s.state==="loading" ? (s.phase || "Working…") : "";
+  $("cleanBox").hidden = !(s.partial_bytes > 0); $("cleanSize").textContent = gb(s.partial_bytes||0);
+
+  // layers
+  const tot = s.layer_total, idx = s.layer_idx;
+  if (tot) {
+    const pct = isGen ? Math.max(0,(idx+1)/tot) : 0;
+    $("layerText").textContent = isGen ? `Layer ${idx+1} / ${tot}  ·  token pass ${s.pass_no}` : `${tot} layers (idle)`;
+    $("layerPct").textContent = isGen ? Math.round(pct*100)+"%" : "";
+    $("layerBar").style.width = (pct*100)+"%";
+    const grid = $("layerGrid");
+    if (grid.children.length !== tot) { grid.textContent=""; for (let i=0;i<tot;i++) grid.appendChild(document.createElement("i")); }
+    for (let i=0;i<tot;i++) grid.children[i].className = isGen ? (i<idx?"done":i===idx?"cur":"") : "";
+  } else {
+    $("layerText").textContent = s.state==="loading" ? (s.phase || "downloading / splitting model…") : "no model loaded";
+    $("layerPct").textContent=""; $("layerBar").style.width="0"; $("layerGrid").textContent="";
+  }
+  $("sTok").textContent = s.tokens||0;
+  $("sTps").textContent = s.tok_per_sec ? s.tok_per_sec.toFixed(3) : "0";
+  $("sSpt").textContent = s.eta_token_sec ? s.eta_token_sec.toFixed(1)+" s" : "–";
+  $("sSpl").textContent = s.layer_sec_avg ? s.layer_sec_avg.toFixed(2)+" s" : "–";
+  $("sEl").textContent = isGen ? dur(s.gen_elapsed) : "–";
+  $("sLoad").textContent = s.uptime_load ? dur(s.uptime_load) : "–";
+
+  // system
+  const y = s.sys||{};
+  $("gpu").textContent = y.gpu_name || "not detected (CPU torch?)";
+  $("dev").textContent = s.device || "–"; $("cmp").textContent = s.model_id ? s.compression : "–"; $("tv").textContent = y.torch || "not loaded yet";
+  const bar = (id, used, total, txt) => { const f = total ? used/total : 0; $(id).querySelector("i").style.width=(f*100)+"%"; $(id).className="bar "+(f>.92?"warn":""); $(txt).textContent = total ? `${gb(used)} / ${gb(total)}` : "–"; };
+  bar("vramB", y.vram_used, y.vram_total, "vramT"); bar("ramB", y.ram_used, y.ram_total, "ramT");
+  $("diskT").textContent = y.disk_free ? gb(y.disk_free) : "–";
+  $("dlBox").style.display = s.state==="loading" ? "block" : "none";
+  if (s.downloaded_bytes!=null) $("dlT").textContent = gb(s.downloaded_bytes);
+
+  // log
+  const log = $("log"), stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
+  log.textContent = (s.log||[]).join("\n"); if (stick) log.scrollTop = log.scrollHeight;
+
+  // files
+  const fl = $("files"); fl.textContent = "";
+  (s.uploads||[]).forEach(u => {
+    const c = document.createElement("span"); c.className="chip file"+(attached.has(u.id)?"":" ");
+    const on = attached.has(u.id);
+    c.style.borderColor = on ? "var(--accent)" : "var(--line)";
+    c.textContent = `${u.name} · ${u.chars.toLocaleString()} chars`;
+    c.style.cursor="pointer"; c.title = on ? "Attached to next message (click to detach)" : "Click to attach to next message";
+    c.onclick = () => { on ? attached.delete(u.id) : attached.add(u.id); };
+    const x = document.createElement("b"); x.textContent="×"; x.title="Remove file";
+    x.onclick = e => { e.stopPropagation(); removeFile(u.id); };
+    c.appendChild(x); fl.appendChild(c);
+  });
+  $("fileNote").textContent = [s.file_note, s.truncated ? "Prompt was longer than the context window; the oldest part was cut." : ""].filter(Boolean).join(" ");
+
+  renderProject(s);
+
+  // chat
+  const gen = s.state==="generating", hl = (s.history||[]).length;
+  if (hl !== lastHistLen || gen || lastPartial !== s.partial) { renderMsgs(s.history||[], s.partial, gen); lastHistLen = hl; lastPartial = s.partial; }
+}
+
+
+// ------------------------------------------------------------------ project tab
+function showTab(n) {
+  $("tabChat").hidden = n!=="chat"; $("tabProject").hidden = n!=="project";
+  $("tbChat").classList.toggle("on", n==="chat"); $("tbProj").classList.toggle("on", n==="project");
+  if (n==="project") loadModels();
+}
+$("tbChat").onclick = () => showTab("chat"); $("tbProj").onclick = () => showTab("project");
+async function loadModels() {
+  const j = await (await fetch("/api/planner/models")).json();
+  const sel = $("pModel"); sel.textContent = "";
+  j.models.forEach(m => { const o = document.createElement("option"); o.value = o.textContent = m; sel.appendChild(o); });
+  if (j.model) sel.value = j.model;
+  $("pHost").value = j.host; $("pErr").textContent = j.error || (j.models.length ? "" : "No models found in Ollama.");
+}
+$("pRefresh").onclick = async () => { await post("/api/planner/config", {host:$("pHost").value}); loadModels(); };
+$("pModel").onchange = () => post("/api/planner/config", {model:$("pModel").value});
+async function pSend() {
+  const m = $("pIn").value.trim(); if (!m) return;
+  try { await post("/api/planner/config", {model:$("pModel").value, host:$("pHost").value}); await post("/api/planner/chat", {message:m}); $("pIn").value=""; $("pErr").textContent=""; }
+  catch(e) { $("pErr").textContent = e.message; }
+}
+$("pSend").onclick = pSend;
+$("pIn").addEventListener("keydown", e => { if (e.key==="Enter" && (e.ctrlKey||e.metaKey)) pSend(); });
+$("pFinal").onclick = async () => { try { await post("/api/planner/config", {model:$("pModel").value}); await post("/api/planner/finalize"); $("pErr").textContent=""; } catch(e) { $("pErr").textContent = e.message; } };
+$("pReset").onclick = async () => { try { await post("/api/planner/reset"); lastSpec=""; } catch(e) { $("pErr").textContent = e.message; } };
+
+$("jStart").onclick = async () => {
+  $("jErr").textContent = "";
+  let ex; try { ex = JSON.parse($("jEx").value || "[]"); if (!Array.isArray(ex)) throw new Error("must be a list"); } catch(e) { $("jErr").textContent = "Examples is not valid JSON: "+e.message; return; }
+  try {
+    await post("/api/job/start", {title:$("jTitle").value, system_prompt:$("jSys").value, task_prompt:$("jTask").value, examples:ex,
+      checklist:$("jChk").value.split("\n").map(x=>x.trim()).filter(Boolean), target_tokens:+$("jTarget").value,
+      chunk_tokens:+$("jChunk").value, temperature:+$("jTemp").value, max_hours:+$("jHours").value});
+  } catch(e) { $("jErr").textContent = e.message; }
+};
+$("jStop").onclick = () => post("/api/job/stop");
+let curJob = "";
+$("jReview").onclick = async () => { try { await post("/api/job/review", {id:curJob}); } catch(e) { $("jJErr").textContent = e.message; } };
+async function resumeJob(id) { try { await post("/api/job/resume", {id}); $("jErr").textContent=""; } catch(e) { $("jErr").textContent = e.message; } }
+
+let lastSpec = "", lastPlanKey = "";
+function renderProject(s) {
+  const p = s.plan || {}, box = $("pMsgs");
+  const key = JSON.stringify([p.history, p.busy]);
+  if (key !== lastPlanKey) {
+    lastPlanKey = key; box.textContent = "";
+    if (!(p.history||[]).length) box.innerHTML = '<div class="empty">Describe the project in your own words. The planner will interview you, and you can paste examples of what good output looks like.</div>';
+    (p.history||[]).forEach(m => { const d = document.createElement("div"); d.className = "msg "+m.role; d.textContent = m.content; box.appendChild(d); });
+    box.scrollTop = box.scrollHeight;
+  }
+  $("pBusy").textContent = p.busy==="chat" ? "Planner is thinking…" : p.busy==="finalize" ? "Writing the brief…" : "";
+  $("pSend").disabled = !!p.busy; $("pFinal").disabled = !!p.busy; $("pReset").disabled = !!p.busy;
+  if (p.error) $("pErr").textContent = p.error;
+  const sp = JSON.stringify(p.spec || null);
+  if (p.spec && sp !== lastSpec) {
+    lastSpec = sp;
+    $("jTitle").value = p.spec.title; $("jSys").value = p.spec.system_prompt; $("jTask").value = p.spec.task_prompt;
+    $("jEx").value = JSON.stringify(p.spec.examples, null, 1); $("jChk").value = p.spec.checklist.join("\n"); $("jTarget").value = p.spec.target_tokens;
+  }
+  $("jStart").disabled = !(s.state==="ready");
+
+  const j = s.job; curJob = j ? j.id : "";
+  $("jNone").hidden = !!j; $("jBox").hidden = !j;
+  if (j) {
+    $("jName").textContent = j.title + (j.model_id ? "  ·  " + j.model_id : ""); $("jStatus").textContent = j.running ? "running" : j.status;
+    $("jBar").style.width = Math.min(100, 100*j.tokens_done/j.target)+"%";
+    $("jTok").textContent = `${j.tokens_done} / ${j.target}`; $("jEl").textContent = dur(j.elapsed);
+    $("jEta").textContent = j.running && j.eta ? dur(j.eta) : "–"; $("jRate").textContent = j.rate ? (j.rate*60).toFixed(1) : "–";
+    $("jChunks").textContent = j.chunks; $("jLimit").textContent = j.max_hours+" h";
+    const tail = $("jTail"), st = tail.scrollTop + tail.clientHeight >= tail.scrollHeight - 20;
+    tail.textContent = j.tail || "(no output yet — the first checkpoint arrives after the first chunk)"; if (st) tail.scrollTop = tail.scrollHeight;
+    $("jJErr").textContent = j.error || j.review_error || "";
+    $("jStop").disabled = !j.running; $("jReview").disabled = j.review_busy || j.running || !j.tokens_done;
+    $("jReview").textContent = j.review_busy ? "Reviewing…" : "Review with planner";
+    $("jDlOut").hidden = !j.tokens_done; $("jDlOut").href = `/api/job/${j.id}/output`;
+    $("jDlRev").hidden = !j.has_review; $("jDlRev").href = `/api/job/${j.id}/review`;
+  }
+  const body = $("jobsBody"); body.textContent = "";
+  (s.jobs||[]).forEach(x => {
+    const tr = document.createElement("tr");
+    const c = (txt) => { const td = document.createElement("td"); td.textContent = txt; tr.appendChild(td); return td; };
+    c(x.title); c(x.status); c(`${x.tokens_done} / ${x.target_tokens}`);
+    const td = c("");
+    if (["paused","interrupted","time_limit","error"].includes(x.status)) { const b = document.createElement("button"); b.textContent = "Resume"; b.onclick = () => resumeJob(x.id); td.appendChild(b); }
+    if (x.tokens_done) { const a = document.createElement("a"); a.className = "btn"; a.textContent = "Output"; a.href = `/api/job/${x.id}/output`; a.style.marginLeft = "6px"; td.appendChild(a); }
+    body.appendChild(tr);
+  });
+}
+
+async function tick() {
+  try { render(await (await fetch("/api/status")).json()); } catch(e) {}
+  setTimeout(tick, state==="generating"||state==="loading"||state==="job" ? 700 : 1500);
+}
+loadModels().catch(()=>{});
+tick();
+</script>
+</body>
+</html>
