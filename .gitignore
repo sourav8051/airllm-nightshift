@@ -1,0 +1,20 @@
+# Python environment (several GB)
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Model files and AirLLM's per-layer splits (tens of GB)
+splitted_model*/
+*.safetensors
+*.bin
+*.gguf
+
+# Your own work: job briefs, outputs, reviews
+dashboard/jobs/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

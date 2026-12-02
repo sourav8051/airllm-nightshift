@@ -1,0 +1,10 @@
+# Install PyTorch separately first (pick the build for your GPU), e.g.:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu124
+airllm
+huggingface_hub
+flask
+psutil
+pypdf
+python-docx
+# Optional: 4-bit / 8-bit layer compression
+# bitsandbytes
