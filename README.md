@@ -1,4 +1,4 @@
-# AirLLM Dashboard
+# AirLLM Nightshift
 
 A local web dashboard for [AirLLM](https://github.com/lyogavin/airllm), which runs models that are far bigger
 than your GPU's memory by streaming them from disk **one layer at a time**.
